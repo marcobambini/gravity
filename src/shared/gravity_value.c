@@ -121,7 +121,8 @@ gravity_class_t *gravity_class_getsuper (gravity_class_t *c) {
 }
 
 bool gravity_class_grow (gravity_class_t *c, uint32_t n) {
-    if (c->nivars + n >= MAX_IVARS) return false;
+    // n can come from a JSON executable, so check it before the sum can wrap around
+    if (n >= MAX_IVARS || c->nivars + n >= MAX_IVARS) return false;
     uint32_t new_nivars = c->nivars + n;
     gravity_value_t *new_ivars = (gravity_value_t *)mem_alloc(NULL, new_nivars * sizeof(gravity_value_t));
     if (!new_ivars) return false;
@@ -317,6 +318,12 @@ void gravity_class_serialize (gravity_class_t *c, json_t *json) {
     json_end_object(json);
 }
 
+static bool deserialize_ivars (gravity_class_t *c, int64_t n) {
+    // a value outside of the uint32_t range must not be truncated to a valid one
+    if (n < 0 || n >= MAX_IVARS) return false;
+    return gravity_class_grow(c, (uint32_t)n);
+}
+
 gravity_class_t *gravity_class_deserialize (gravity_vm *vm, json_value *json) {
     // sanity check
     if (json->type != json_object) return NULL;
@@ -364,14 +371,14 @@ gravity_class_t *gravity_class_deserialize (gravity_vm *vm, json_value *json) {
             // nivar
             if (string_casencmp(key, GRAVITY_JSON_LABELNIVAR, strlen(key)) == 0) {
                 if (value->type != json_integer) goto abort_load;
-                gravity_class_grow(c, (uint32_t)value->u.integer);
+                if (!deserialize_ivars(c, value->u.integer)) goto abort_load;
                 continue;
             }
 
             // sivar
             if (string_casencmp(key, GRAVITY_JSON_LABELSIVAR, strlen(key)) == 0) {
                 if (value->type != json_integer) goto abort_load;
-                gravity_class_grow(meta, (uint32_t)value->u.integer);
+                if (!deserialize_ivars(meta, value->u.integer)) goto abort_load;
                 continue;
             }
 
